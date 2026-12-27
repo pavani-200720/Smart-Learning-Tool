@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inclusive Learning: speak and sign to the OLED</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+:root{
+  --bg:#eef3f6; --panel:#ffffff; --ink:#0f2a3d; --muted:#4d6475;
+  --line:#c9d6de; --accent:#0e7c86; --accent-ink:#ffffff; --warn:#a3341b;
+  --oled-bg:#05080a; --oled-fg:#f2a93b;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#0c1820; --panel:#132531; --ink:#e6f0f5; --muted:#9bb2c0; --line:#264050;
+         --accent:#3fc1cc; --accent-ink:#06222a; --warn:#ff9a80; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.5}
+header{padding:28px 24px 8px;max-width:1080px;margin:0 auto}
+h1{font-size:1.7rem;margin:0 0 4px;letter-spacing:-.01em}
+header p{margin:0;color:var(--muted);max-width:60ch}
+main{max-width:1080px;margin:0 auto;padding:16px 24px 40px;display:grid;gap:20px;
+  grid-template-columns:1.1fr 1fr}
+@media (max-width:820px){ main{grid-template-columns:1fr} }
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+h2{font-size:1.05rem;margin:0 0 12px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+button,select{font:inherit;border-radius:8px;border:1px solid var(--line);padding:9px 14px;
+  background:var(--panel);color:var(--ink);cursor:pointer}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+button:disabled{opacity:.5;cursor:not-allowed}
+button:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.status{font-size:.92rem;color:var(--muted)}
+.status.ok{color:var(--accent)} .status.err{color:var(--warn)}
+.cam{position:relative;background:#000;border-radius:8px;overflow:hidden;aspect-ratio:4/3}
+video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.badge{position:absolute;left:10px;bottom:10px;background:rgba(0,0,0,.72);color:#fff;
+  padding:6px 12px;border-radius:6px;font-weight:700}
+table{border-collapse:collapse;width:100%;margin-top:12px;font-size:.92rem}
+td,th{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left}
+.oled{background:var(--oled-bg);color:var(--oled-fg);border-radius:8px;padding:16px;
+  min-height:150px;font-family:ui-monospace,Consolas,monospace;border:4px solid #2a3338}
+.oled .t{font-size:1.1rem;word-break:break-word;min-height:3.2em}
+.oled .b{font-size:2rem;letter-spacing:.35em;margin-top:10px;word-break:break-all}
+.heard{min-height:3em;padding:10px;border:1px dashed var(--line);border-radius:8px;margin-bottom:12px}
+#log{max-height:140px;overflow:auto;font-size:.88rem;color:var(--muted);margin:10px 0 0;padding-left:18px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Speak or sign, see it on the OLED</h1>
+  <p>Connect the ESP8266 by USB, then use your voice or hand gestures. The message appears on the OLED as text and braille.</p>
+</header>
+
+<main>
+  <section aria-labelledby="gh">
+    <h2 id="gh">Hand gestures</h2>
+    <div class="row">
+      <button id="camBtn" class="primary">Start camera</button>
+      <span id="camStatus" class="status">Camera is off.</span>
+    </div>
+    <div class="cam">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="badge" id="gBadge">No gesture</div>
+    </div>
+    <table aria-label="Gesture to message map">
+      <thead><tr><th>Gesture</th><th>Sent to OLED</th></tr></thead>
+      <tbody id="map"></tbody>
+    </table>
+  </section>
+
+  <div style="display:grid;gap:20px;align-content:start">
+    <section aria-labelledby="ch">
+      <h2 id="ch">1. Connect the board</h2>
+      <div class="row">
+        <button id="conBtn" class="primary">Connect ESP8266</button>
+        <span id="conStatus" class="status">Not connected.</span>
+      </div>
+      <p class="status" style="margin:0">Close the Arduino Serial Monitor first. Use Chrome or Edge.</p>
+    </section>
+
+    <section aria-labelledby="sh">
+      <h2 id="sh">2. Speak</h2>
+      <div class="row">
+        <select id="lang" aria-label="Speech language">
+          <option value="en-IN">English (India)</option>
+          <option value="en-US">English (US)</option>
+          <option value="hi-IN">Hindi</option>
+          <option value="kn-IN">Kannada</option>
+          <option value="ta-IN">Tamil</option>
+          <option value="te-IN">Telugu</option>
+        </select>
+        <button id="micBtn" class="primary">Start listening</button>
+      </div>
+      <div class="heard" id="heard" aria-live="polite">What you say will show here.</div>
+      <span id="micStatus" class="status">Microphone is off.</span>
+    </section>
+
+    <section aria-labelledby="oh">
+      <h2 id="oh">What the OLED shows</h2>
+      <div class="oled" aria-live="polite">
+        <div class="t" id="oT">Waiting for text...</div>
+        <div class="b" id="oB" aria-hidden="true"></div>
+      </div>
+      <ol id="log" reversed></ol>
+    </section>
+  </div>
+</main>
+
+<script type="module">
+import { GestureRecognizer, FilesetResolver }
+  from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
+
+/* ---- Edit this map to change what each gesture sends ---- */
+const GESTURES = {
+  Open_Palm:"HELLO", Thumb_Up:"YES", Thumb_Down:"NO", Closed_Fist:"STOP",
+  Pointing_Up:"HELP", Victory:"THANK YOU", ILoveYou:"I LOVE YOU"
+};
+const LABELS = {
+  Open_Palm:"Open palm", Thumb_Up:"Thumb up", Thumb_Down:"Thumb down", Closed_Fist:"Closed fist",
+  Pointing_Up:"Point up", Victory:"Victory (V sign)", ILoveYou:"I love you sign"
+};
+
+/* Braille a-z, bit0 = dot1 ... bit5 = dot6 (same table as the .ino) */
+const BRAILLE = [0x01,0x03,0x09,0x19,0x11,0x0B,0x1B,0x13,0x0A,0x1A,0x05,0x07,0x0D,
+                 0x1D,0x15,0x0F,0x1F,0x17,0x0E,0x1E,0x25,0x27,0x3A,0x2D,0x3D,0x35];
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+$("map").innerHTML = Object.keys(GESTURES)
+  .map(k => `<tr><td>${LABELS[k]}</td><td>${GESTURES[k]}</td></tr>`).join("");
+
+/* ---------- Serial (USB) ---------- */
+let port = null, writer = null;
+const setStatus = (el, msg, cls="") => { el.textContent = msg; el.className = "status " + cls; };
+
+$("conBtn").onclick = async () => {
+  if (!("serial" in navigator)) {
+    setStatus($("conStatus"), "This browser has no Web Serial. Open the page in Chrome or Edge.", "err");
+    return;
+  }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    const enc = new TextEncoderStream();
+    enc.readable.pipeTo(port.writable);
+    writer = enc.writable.getWriter();
+    setStatus($("conStatus"), "Connecting... waiting for the board to restart.");
+    await sleep(2200);
+    setStatus($("conStatus"), "Connected. Ready to send.", "ok");
+    $("conBtn").textContent = "Connected";
+    $("conBtn").disabled = true;
+  } catch (e) {
+    setStatus($("conStatus"), "Could not open the port: " + e.message + ". Close the Serial Monitor and try again.", "err");
+  }
+};
+
+async function sendToOled(raw, source) {
+  const text = raw.replace(/[^\x20-\x7E]/g, "").trim().slice(0, 40);
+  if (!text) {
+    setStatus($("micStatus"), "The OLED can only show English letters. Read the text on this page instead.", "err");
+    return;
+  }
+  $("oT").textContent = text;
+  $("oB").textContent = [...text.toLowerCase()].filter(c => c >= "a" && c <= "z").slice(0, 8)
+    .map(c => String.fromCharCode(0x2800 + BRAILLE[c.charCodeAt(0) - 97])).join("");
+  const li = document.createElement("li");
+  li.textContent = `${source}: ${text}`;
+  $("log").prepend(li);
+  if (!writer) { setStatus($("conStatus"), "Not connected. Press Connect ESP8266 to send to the board.", "err"); return; }
+  try { await writer.write(text + "\n"); }
+  catch (e) { setStatus($("conStatus"), "Send failed: " + e.message, "err"); }
+}
+
+/* ---------- Speech ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+
+$("micBtn").onclick = () => {
+  if (!SR) { setStatus($("micStatus"), "Speech recognition needs Chrome or Edge.", "err"); return; }
+  if (listening) { listening = false; rec.stop(); $("micBtn").textContent = "Start listening";
+    setStatus($("micStatus"), "Microphone is off."); return; }
+  rec = new SR();
+  rec.continuous = true;
+  rec.interimResults = false;
+  rec.lang = $("lang").value;
+  rec.onresult = e => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      if (e.results[i].isFinal) {
+        const t = e.results[i][0].transcript.trim();
+        $("heard").textContent = t;
+        sendToOled(t, "Voice");
+      }
+    }
+  };
+  rec.onerror = e => setStatus($("micStatus"), "Microphone error: " + e.error, "err");
+  rec.onend = () => { if (listening) { try { rec.start(); } catch {} } };
+  listening = true;
+  rec.start();
+  $("micBtn").textContent = "Stop listening";
+  setStatus($("micStatus"), "Listening...", "ok");
+};
+$("lang").onchange = () => { if (listening) { listening = false; rec.stop(); $("micBtn").click(); } };
+
+/* ---------- Gestures ---------- */
+let recognizer = null, camOn = false, stable = "", count = 0, lastSent = null;
+
+async function loadModel() {
+  setStatus($("camStatus"), "Loading gesture model (first time takes a few seconds)...");
+  const fileset = await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+  recognizer = await GestureRecognizer.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath:
+      "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task" },
+    runningMode: "VIDEO", numHands: 1
+  });
+}
+
+$("camBtn").onclick = async () => {
+  if (camOn) {
+    camOn = false;
+    $("video").srcObject.getTracks().forEach(t => t.stop());
+    $("video").srcObject = null;
+    $("camBtn").textContent = "Start camera";
+    setStatus($("camStatus"), "Camera is off.");
+    return;
+  }
+  try {
+    if (!recognizer) await loadModel();
+    $("video").srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+    camOn = true;
+    $("camBtn").textContent = "Stop camera";
+    setStatus($("camStatus"), "Camera is on. Hold a gesture steady for about half a second.", "ok");
+    loop();
+  } catch (e) {
+    setStatus($("camStatus"), "Camera or model failed: " + e.message + ". Check camera permission and internet.", "err");
+  }
+};
+
+function loop() {
+  if (!camOn) return;
+  const v = $("video");
+  if (v.readyState >= 2) {
+    const r = recognizer.recognizeForVideo(v, performance.now());
+    const name = r.gestures?.[0]?.[0]?.categoryName;
+    if (name && GESTURES[name]) {
+      $("gBadge").textContent = LABELS[name];
+      count = (name === stable) ? count + 1 : 1;
+      stable = name;
+      if (count >= 12 && name !== lastSent) { lastSent = name; sendToOled(GESTURES[name], "Gesture"); }
+    } else {
+      $("gBadge").textContent = "No gesture";
+      stable = ""; count = 0; lastSent = null;
+    }
+  }
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
